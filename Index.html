@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html><head><base target="_top"><title>Metro Exit Interview Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#1f2933;font:14px/1.45 Sora,Arial,sans-serif}
+header{background:linear-gradient(100deg,#1746a2,#0096a7);color:#fff;padding:22px 24px}
+h1{margin:0;font-size:28px}h2{font-size:15px;margin:0 0 12px}
+main{max-width:1250px;margin:auto;padding:18px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+select,input,button{font:inherit;padding:9px 12px;border:2px solid #cbd5e1;border-radius:8px;background:#fff;color:inherit}
+button{cursor:pointer;background:#1746a2;color:#fff;border-color:#1746a2}
+.kpis,.grid{display:grid;gap:14px;margin-bottom:14px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.grid{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.k{color:#fff;border-radius:14px;padding:16px}.k b{display:block;font-size:32px}
+section{background:#fff;border-radius:14px;padding:16px;border-top:6px solid var(--c,#1746a2);min-width:0}
+.row{display:grid;grid-template-columns:45% 1fr 34px;gap:8px;align-items:center;width:100%;padding:5px;border:0;background:none;color:inherit;text-align:left}
+.row[data-f]:hover,.row.on{background:#e8eef4}
+.track{display:block;background:#e9edf1;height:14px;border-radius:7px}.fill{display:block;height:100%;border-radius:7px}
+#donut{width:170px;height:170px;border-radius:50%;margin:0 auto 12px}
+.wide{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px;border-bottom:1px solid #e2e8f0}th{cursor:pointer}
+tbody tr{cursor:pointer}tbody tr:hover{background:#f1f5f9}
+.pill{display:inline-block;padding:2px 10px;border-radius:20px;color:#fff;font-weight:600}
+dialog{border:0;border-radius:16px;width:min(680px,94vw);max-height:88vh;padding:20px}
+dialog::backdrop{background:#1f2933aa}
+.ans{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #eee}
+p.t{white-space:pre-wrap;background:#f4f6f8;padding:10px;border-radius:8px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}nav button{background:#fff;color:#1746a2}nav button.on{background:#1746a2;color:#fff}
+[hidden]{display:none!important}.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:14px;overflow-x:auto}
+.heat td,.heat th{text-align:center;padding:8px;cursor:pointer}.heat td:first-child{text-align:left}
+.fb{border-left:5px solid #0096a7;background:#fff;border-radius:8px;padding:12px;margin-bottom:8px;cursor:pointer;white-space:pre-wrap}
+.stack{display:flex;height:16px;border-radius:8px;overflow:hidden;margin:3px 0 12px}.k,section{transition:transform .15s}.k:hover{transform:translateY(-3px)}
+</style></head><body>
+<header><h1>Metro Exit Interview Tracker</h1><div id="status" role="status">Loading the sheet…</div></header>
+<main>
+<div class="bar"><select id="sbu" aria-label="SBU"></select><select id="reason" aria-label="Reason"></select><select id="year" aria-label="Year"></select>
+<input id="q" placeholder="Search name or number" aria-label="Search"><button id="clear">Clear filters</button><button id="refresh">Refresh</button></div>
+<nav><button data-t="over">Overview</button><button data-t="deep">Rating analysis</button><button data-t="feed">Feedback</button><button data-t="list">Records</button><button id="csv">Download CSV</button></nav>
+<div class="kpis" id="kpis"></div>
+<div class="card" data-p="over"><h2>Key findings</h2><div id="insights"></div></div>
+<div class="card" data-p="deep"><h2>Average rating by SBU and question (click to filter by SBU)</h2><div id="heat"></div></div>
+<div class="card" data-p="deep"><h2>How people answered</h2><div id="dist"></div></div>
+<div data-p="feed" id="feed"></div>
+<div class="grid" data-p="over"><section style="--c:#0077c8"><h2>Reasons for leaving (click to filter)</h2><div id="donut"></div><div id="reasons"></div></section>
+<section style="--c:#0096a7"><h2>Exits by SBU (click to filter)</h2><div id="sbus"></div><h2 style="margin-top:20px">Exits by month</h2><div id="months"></div></section>
+<section style="--c:#2e9e5b"><h2>Average rating per question</h2><div id="ratings"></div></section></div>
+<section class="wide" data-p="list"><h2>All interviews (click a row for full details)</h2><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></section>
+</main>
+<dialog id="box"></dialog>
+<script>
+const C=['#0077c8','#1746a2','#0096a7','#2e9e5b','#6c5ce7','#e07b00','#d6456f','#546e9a'];
+const S={'strongly disagree':1,'disagree':2,'neutral':3,'agree':4,'strongly agree':5};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sc=v=>S[String(v).trim().toLowerCase()]||0;
+const avg=a=>{const n=a.filter(Boolean);return n.length?n.reduce((x,y)=>x+y,0)/n.length:0};
+const col=v=>!v?'#888':v<3?'#d64545':v<3.8?'#e08a00':'#1f9d62';
+const year=r=>(r.date.match(/\d{4}$/)||[''])[0];
+const month=r=>+year(r)>=2000?year(r)+'-'+r.date.split('/')[0].padStart(2,'0'):'';
+const count=(l,f)=>Object.entries(l.reduce((m,r)=>{const k=f(r);if(k)m[k]=(m[k]||0)+1;return m},{}));
+let data={questions:[],records:[]},list=[],sort=['date',1];
+const cols=[['emp','Emp. no.'],['name','Name'],['sbu','SBU'],['date','Effective date'],['reason','Reason'],['score','Rating']];
+function bars(id,pairs,filter,max){
+  const top=max||Math.max(1,...pairs.map(p=>p[1]));
+  $(id).innerHTML=pairs.map(([k,v],i)=>`<${filter?'button':'div'} class="row ${filter&&$(filter).value===k?'on':''}" ${filter?`data-f="${filter}" data-v="${esc(k)}"`:''}><span>${esc(k)}</span><span class="track"><span class="fill" style="width:${v/top*100}%;background:${max?col(v):C[i%8]}"></span></span><b>${max?v.toFixed(1):v}</b></${filter?'button':'div'}>`).join('')||'Nothing to show.';
+}
+function options(id,key,all){
+  const cur=$(id).value,vals=[...new Set(data.records.map(r=>key(r)).filter(Boolean))].sort();
+  $(id).innerHTML=`<option value="">${all}</option>`+vals.map(v=>`<option>${esc(v)}</option>`).join('');$(id).value=cur;
+}
+function render(){
+  const s=$('sbu').value,re=$('reason').value,y=$('year').value,q=$('q').value.toLowerCase();
+  list=data.records.filter(r=>(!s||r.sbu===s)&&(!re||r.reason===re)&&(!y||year(r)===y)&&(r.name+' '+r.emp).toLowerCase().includes(q));
+  list.forEach(r=>r.score=avg(r.ratings.map(sc)));
+  const yes=list.filter(r=>r.recommend),o=avg(list.map(r=>r.score));
+  $('kpis').innerHTML=[['Exit interviews',list.length],['Average rating out of 5',o?o.toFixed(1):'–'],['Would recommend',yes.length?Math.round(yes.filter(r=>/^yes/i.test(r.recommend)).length/yes.length*100)+'%':'–']]
+    .map(([l,v],i)=>`<div class="k" style="background:${C[i]}"><b>${v}</b>${l}</div>`).join('');
+  const rs=count(list,r=>r.reason).sort((a,b)=>b[1]-a[1]);
+  let at=0;$('donut').style.background=rs.length?'conic-gradient('+rs.map(([k,v],i)=>`${C[i%8]} ${at}% ${at+=v/list.filter(r=>r.reason).length*100}%`).join()+')':'#eee';
+  bars('reasons',rs,'reason');
+  bars('sbus',count(list,r=>r.sbu).sort((a,b)=>b[1]-a[1]),'sbu');
+  bars('months',count(list,month).sort().slice(-12));
+  bars('ratings',data.questions.map((t,i)=>[t.replace(/^\d+\\?\.\s*/,''),avg(list.map(r=>sc(r.ratings[i])))]),'',5);
+  const key=r=>sort[0]==='date'?month(r)+(r.date.split('/')[1]||'').padStart(2,'0'):r[sort[0]];
+  list.sort((a,b)=>(key(a)>key(b)?1:key(a)<key(b)?-1:0)*sort[1]);
+  $('head').innerHTML=cols.map(([k,l])=>`<th data-s="${k}">${l}${sort[0]===k?(sort[1]>0?' ▲':' ▼'):''}</th>`).join('');
+  $('rows').innerHTML=list.map((r,i)=>`<tr tabindex="0" data-i="${i}">${cols.slice(0,5).map(([k])=>`<td>${esc(r[k])}</td>`).join('')}<td><span class="pill" style="background:${col(r.score)}">${r.score?r.score.toFixed(1):'–'}</span></td></tr>`).join('');
+ extras();
+}
+let tab='over';
+function extras(){
+  document.querySelectorAll('[data-p]').forEach(e=>e.hidden=e.dataset.p!==tab);
+  document.querySelectorAll('[data-t]').forEach(e=>e.classList.toggle('on',e.dataset.t===tab));
+  const qs=data.questions.map(t=>t.replace(/^\d+\\?\.\s*/,''));
+  const av=qs.map((t,i)=>[t,avg(list.map(r=>sc(r.ratings[i])))]).filter(x=>x[1]).sort((a,b)=>a[1]-b[1]);
+  const top=f=>count(list,f).sort((a,b)=>b[1]-a[1])[0];
+  const why=top(r=>r.reason),unit=top(r=>r.sbu);
+  $('insights').innerHTML=list.length&&av.length?[
+    why?`Most common reason: <b>${esc(why[0])}</b> (${why[1]} of ${list.length}).`:'',
+    unit?`Most exits: <b>${esc(unit[0])}</b> (${unit[1]}).`:'',
+    `Lowest rated: <b>${esc(av[0][0])}</b> (${av[0][1].toFixed(1)}).`,
+    `Highest rated: <b>${esc(av[av.length-1][0])}</b> (${av[av.length-1][1].toFixed(1)}).`].map(x=>`<div>${x}</div>`).join(''):'No matching interviews.';
+  const units=count(list,r=>r.sbu).map(x=>x[0]).sort();
+  $('heat').innerHTML=`<table class="heat"><tr><th>SBU</th>${qs.map((t,i)=>`<th title="${esc(t)}">Q${i+1}</th>`).join('')}</tr>`+units.map(u=>`<tr data-f="sbu" data-v="${esc(u)}"><td>${esc(u)}</td>${qs.map((t,i)=>{const v=avg(list.filter(r=>r.sbu===u).map(r=>sc(r.ratings[i])));return `<td title="${esc(t)}" style="background:${col(v)};color:#fff">${v?v.toFixed(1):'–'}</td>`}).join('')}</tr>`).join('')+'</table>';
+  const L=['Strongly disagree','Disagree','Neutral','Agree','Strongly agree'],K=['#b83232','#e8743b','#a0a8b8','#4caf7a','#1f7a4d'];
+  $('dist').innerHTML=L.map((l,i)=>`<span class="pill" style="background:${K[i]}">${l}</span> `).join('')+qs.map((t,q)=>{const a=list.map(r=>sc(r.ratings[q])).filter(Boolean);return `<div>Q${q+1}. ${esc(t)}</div><div class="stack">${L.map((l,i)=>{const n=a.filter(v=>v===i+1).length;return `<span title="${l}: ${n}" style="width:${n/(a.length||1)*100}%;background:${K[i]}"></span>`}).join('')}</div>`}).join('');
+  const real=v=>v&&!/^(no|not|nothing|none|no suggestions?|n\/a|-)\.?$/i.test(v.trim());
+  $('feed').innerHTML=list.map((r,i)=>real(r.suggestion)||r.note?`<div class="fb" tabindex="0" data-i="${i}"><b>${esc(r.name)}</b>, ${esc(r.sbu)}${real(r.suggestion)?`\nSuggestion: ${esc(r.suggestion)}`:''}${r.note?`\nInterviewer: ${esc(r.note)}`:''}</div>`:'').join('')||'<div class="card">No written feedback for these filters.</div>';
+}
+function csv(){
+  const cell=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const rows=[cols.map(c=>c[1]).concat('Recommends','Suggestion'),...list.map(r=>cols.map(c=>c[0]==='score'?(r.score?r.score.toFixed(1):''):r[c[0]]).concat(r.recommend,r.suggestion))];
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join()).join('\n')],{type:'text/csv'}));a.download='exit-interviews.csv';a.click();
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;extras()}if(e.target.id==='csv')csv()});
+function show(r){
+  $('box').innerHTML=`<h2>${esc(r.name)} (${esc(r.emp)})</h2><div>${esc(r.sbu)}<br>Effective date: ${esc(r.date)}<br>Reason: ${esc(r.type)}, ${esc(r.reason)}<br>Email: ${esc(r.email||'Not given')}<br>Submitted: ${esc(r.ts||'Not recorded')}<br>Recommends the company: ${esc(r.recommend||'Not given')}</div><h2 style="margin-top:14px">Answers</h2>`
+   +data.questions.map((t,i)=>`<div class="ans"><span>${esc(t.replace(/\\/g,''))}</span><span class="pill" style="background:${col(sc(r.ratings[i]))}">${esc(r.ratings[i]||'–')}</span></div>`).join('')
+   +`<h2 style="margin-top:14px">Employee suggestion</h2><p class="t">${esc(r.suggestion||'None')}</p>${r.note?`<h2>Interviewer’s comments</h2><p class="t">${esc(r.note)}</p>`:''}<form method="dialog"><button>Close</button></form>`;
+  $('box').showModal();
+}
+function update(d){data=d;options('sbu',r=>r.sbu,'All SBUs');options('reason',r=>r.reason,'All reasons');options('year',year,'All years');render()}
+function load(){
+  if(!window.google||!google.script){$('status').textContent='';return}
+  google.script.run.withSuccessHandler(d=>{$('status').textContent=d.records.length+' records, updated '+new Date().toLocaleTimeString();update(d)})
+    .withFailureHandler(e=>$('status').textContent='Could not read the sheet: '+e.message).getData();
+}
+['sbu','reason','year','q'].forEach(i=>$(i).addEventListener('input',render));
+document.addEventListener('click',e=>{
+  const f=e.target.closest('[data-f]'),h=e.target.closest('[data-s]'),r=e.target.closest('[data-i]');
+  if(f){const el=$(f.dataset.f);el.value=el.value===f.dataset.v?'':f.dataset.v;render()}
+  else if(h){sort=[h.dataset.s,sort[0]===h.dataset.s?-sort[1]:1];render()}
+  else if(r)show(list[r.dataset.i]);
+});
+$('rows').addEventListener('keydown',e=>{const r=e.target.closest('tr[data-i]');if(r&&e.key==='Enter')show(list[r.dataset.i])});
+$('clear').onclick=()=>{['sbu','reason','year','q'].forEach(i=>$(i).value='');render()};
+$('refresh').onclick=load;
+load();if(window.google&&google.script)setInterval(load,15000);
+</script></body></html>
